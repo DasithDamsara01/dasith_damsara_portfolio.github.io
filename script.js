@@ -26,7 +26,17 @@ function theme(){
 }
 theme()
 accents.forEach(([name,c],i)=>button('#colors',name,'',()=>{color=i;theme();$('#colors').hidden=true}).style.background=c)
-$('#theme').onclick=()=>{light=!light;theme()}
+$('#theme').onclick=e=>{
+ const swap=()=>{light=!light;theme()}
+ if(reduced||!document.startViewTransition)return swap()
+ const b=e.currentTarget.getBoundingClientRect()
+ const x=e.detail?e.clientX:b.x+b.width/2,y=e.detail?e.clientY:b.y+b.height/2
+ const r=Math.ceil(Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y)))
+ const root=document.documentElement
+ root.style.setProperty('--origin',x+'px '+y+'px')
+ root.style.setProperty('--radius',r+'px')
+ document.startViewTransition(swap)
+}
 $('#palette').onclick=()=>$('#colors').hidden=!$('#colors').hidden
 document.addEventListener('click',e=>{
  if(!e.target.closest('#palette'))$('#colors').hidden=true
@@ -34,14 +44,111 @@ document.addEventListener('click',e=>{
  $('#links').classList.toggle('open',!!open);$('#menu').setAttribute('aria-expanded',!!open)
 })
 const reduced=matchMedia('(prefers-reduced-motion:reduce)').matches
-document.addEventListener('pointerdown',e=>{
- if(reduced)return
- for(let i=0;i<3;i++){
- let r=document.createElement('i');r.className='ripple'
- r.style.cssText='left:'+(e.clientX-9)+'px;top:'+(e.clientY-9)+'px;animation-delay:'+i*.11+'s'
- ;document.body.append(r);setTimeout(()=>r.remove(),1100)
+// Pointer effects are independent of the intro and its navigation lock.
+{
+ const layer=document.createElement('div')
+ layer.className='pen-effects'
+ layer.setAttribute('aria-hidden','true')
+ const paper=document.createElement('canvas'),ctx=paper.getContext('2d')
+ layer.append(paper)
+ document.body.append(layer)
+ let points=[],frame=0,press=null,split=true
+ function resizeInk(){
+  const d=Math.min(devicePixelRatio||1,2)
+  paper.width=Math.round(innerWidth*d)
+  paper.height=Math.round(innerHeight*d)
+  ctx.setTransform(d,0,0,d,0,0)
+  ctx.lineCap='round'
+  points=[]
  }
-})
+ resizeInk()
+ addEventListener('resize',resizeInk)
+ function paintInk(now){
+  ctx.clearRect(0,0,innerWidth,innerHeight)
+  const life=reduced?175:510
+  while(points.length&&now-points[0].time>=life)points.shift()
+  const ink=document.body.style.getPropertyValue('--accent')
+  for(let pass=0;pass<2;pass++){
+   ctx.strokeStyle=pass?ink:(light?'white':'#090a10')
+   for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i]
+    if(b.start)continue
+    const strength=Math.min(1,1-(now-a.time)/life)
+    ctx.globalAlpha=Math.sqrt(strength)*(pass?1:.8)
+    ctx.lineWidth=(pass?2.4:4)*strength+.3
+    ctx.beginPath()
+    ctx.moveTo(a.x,a.y)
+    ctx.lineTo(b.x,b.y)
+    ctx.stroke()
+   }
+  }
+  frame=points.length?requestAnimationFrame(paintInk):0
+ }
+ function trace(e){
+  const x=e.clientX,y=e.clientY,time=performance.now(),last=points[points.length-1]
+  const start=split||!last||last.id!==e.pointerId||time-last.time>250
+  if(!start&&Math.hypot(x-last.x,y-last.y)<.7)return
+  points.push({x,y,time,id:e.pointerId,start})
+  split=false
+  if(!frame)frame=requestAnimationFrame(paintInk)
+ }
+ const tools=[['Pen','Pen'],['Brush','Brush'],['Text','Type'],['Eraser','Eraser'],['Move','Select'],['Rectangle','Box'],['palette','Color'],['Ellipse','Ellipse']]
+ function scatter(x,y){
+  const radius=Math.min(innerWidth<=480?60:68,innerWidth/2-42,innerHeight/2-42)
+  const cx=Math.max(radius+26,Math.min(innerWidth-radius-26,x))
+  const cy=Math.max(radius+26,Math.min(innerHeight-radius-26,y))
+  const burst=document.createElement('div')
+  burst.className='tool-burst'
+  burst.style.left=x+'px'
+  burst.style.top=y+'px'
+  layer.append(burst)
+  while(layer.childElementCount>3)layer.children[1].remove()
+  const duration=reduced?380:450
+  for(const [i,[name,label]] of tools.entries()){
+   const piece=document.createElement('span')
+   piece.innerHTML=icon(name)+label
+   burst.append(piece)
+   const angle=i*Math.PI/4-Math.PI/2
+   const dx=cx-x+Math.cos(angle)*radius,dy=cy-y+Math.sin(angle)*radius
+   const pose=(t,size,turn=0)=>'translate('+dx*t+'px,'+dy*t+'px) rotate('+turn+'deg) scale('+size+')'
+   const target=pose(1,1)
+   piece.style.transform=target
+   if(!reduced)piece.animate([
+    {transform:pose(0,.25,i%2?24:-24),opacity:0,easing:'cubic-bezier(.15,.67,.29,1)'},
+    {transform:pose(.99,1.04),opacity:1,offset:.17},
+    {transform:target,opacity:1,offset:.26},
+    {transform:target,opacity:1,offset:.74},
+    {transform:pose(1,.85),opacity:0}
+   ],{duration,fill:'forwards'})
+  }
+  setTimeout(()=>burst.remove(),duration+20)
+ }
+ const capture={capture:true,passive:true}
+ window.addEventListener('pointermove',e=>{
+  if(!e.isPrimary)return
+  if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>12)press=null
+  trace(e)
+ },capture)
+ window.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary||e.button!==0)return
+  if(e.pointerType!=='mouse')split=true
+  trace(e)
+  // Fire immediately for moving mice and pens. Only touch needs a scroll check.
+  press=null
+  if(e.pointerType==='touch')press={x:e.clientX,y:e.clientY,id:e.pointerId}
+  else scatter(e.clientX,e.clientY)
+ },capture)
+ window.addEventListener('pointerup',e=>{
+  if(!e.isPrimary)return
+  if(press?.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)<=12)scatter(e.clientX,e.clientY)
+  press=null
+  if(e.pointerType!=='mouse')split=true
+ },capture)
+ function stopStroke(){press=null;split=true}
+ window.addEventListener('pointercancel',stopStroke,capture)
+ window.addEventListener('blur',stopStroke)
+ document.documentElement.addEventListener('pointerleave',stopStroke)
+}
 function active(){
  let id=[...all('section')].filter(s=>s.getBoundingClientRect().top<innerHeight*.4).pop()?.id
  if(scrollY+innerHeight>=document.documentElement.scrollHeight-2)id='contact'
@@ -137,7 +244,9 @@ projects.forEach((p,i)=>{
 ;['All',...apps.map(a=>a[1])].forEach((name,i)=>{
  const filter=button('#filters',name,name,()=>{
   all('#filters button').forEach(el=>el.setAttribute('aria-pressed',el===filter))
+  if(batch&&!introLocked)finish()
   projects.forEach((p,j)=>p.hidden=!!i&&j!==i-1)
+  requestAnimationFrame(followScroll)
  })
  filter.setAttribute('aria-pressed',i===0)
 })
@@ -149,20 +258,19 @@ overlay.id='assembly'
 overlay.setAttribute('aria-hidden','true')
 document.body.append(overlay)
 const pen=overlay.getContext('2d')
-const skip=button('body','Skip animation','Skip intro <span>≫</span>',()=>finish())
-skip.id='skipBuild'
-skip.hidden=true
 const clamp=v=>Math.max(0,Math.min(1,v))
 const ease=v=>{v=clamp(v);return v*v*(3-2*v)}
 const mix=(a,b,p)=>a+(b-a)*p
-const arrow=new Path2D('M0 0 L3 16 L6.4 12.5 L9.3 18 L12.2 16.5 L9 11 L14 10 Z')
+const nib=new Path2D('M0 0 L14 4 L19 14 L14 19 L4 14 Z M0 0L9 9 M11 9a2 2 0 1 1 -4 0a2 2 0 1 1 4 0')
+const collar=new Path2D('M12 20L20 12L24 16L16 24Z')
 function cursor(x,y,alpha=1,scale=1){
  pen.save()
  pen.translate(x,y);pen.scale(scale,scale)
  pen.globalAlpha=clamp(alpha)
  pen.lineWidth=1.15;pen.lineJoin='round'
  pen.strokeStyle='#111820';pen.fillStyle='#fcfdff'
- pen.fill(arrow);pen.stroke(arrow)
+ pen.fill(nib);pen.stroke(nib)
+ pen.fillStyle='#ff5931';pen.fill(collar);pen.stroke(collar)
  pen.restore()
 }
 function box(x,y,w,h,a,fill,tag=true){
@@ -196,15 +304,16 @@ function orbit(i,t){
  const a=i*2.4+t*(1.3+i%4*.26),r=(.48+.52*Math.sin(i*1.8)**2)*Math.min(104,innerWidth*.19)*(1-.54*ease((t-.65)/.62))
  return [innerWidth/2+Math.cos(a)*r,innerHeight/2+Math.sin(a)*r*.86]
 }
-let batch=null,raf=0,lastY=0,peak=0
+let batch=null,raf=0,lastY=0
 function finish(){
  cancelAnimationFrame(raf)
  if(batch)for(const {el} of batch.items){
-  el.classList.remove('painting','waiting')
+  el.classList.remove('painting')
+  el.classList.toggle('waiting',exiting.has(el))
   for(const prop of ['opacity','clip-path','translate','filter'])el.style.removeProperty(prop)
  }
- batch=null;skip.hidden=true
- document.body.classList.remove('loading','opening')
+ batch=null
+ document.body.classList.remove('opening')
  overlay.hidden=true
 }
 function fitOverlay(){
@@ -212,15 +321,14 @@ function fitOverlay(){
  overlay.width=innerWidth*ratio;overlay.height=innerHeight*ratio
  pen.setTransform(ratio,0,0,ratio,0,0)
 }
-function play(section,hero=false,append=false,soft=false){
+function play(section,hero=false,append=false){
  if(!append)finish()
- if(reduced)return
  const items=[]
  function add(sel,start,reveal,end,kind='normal',step=.08){
   const root=hero?document:section
   let order=0
   root.querySelectorAll(sel).forEach(el=>{
-   if(!hero&&shown.has(el))return
+   if(!hero&&(shown.has(el)||exiting.has(el)))return
    const rect=el.getBoundingClientRect()
    if(!rect.width||!rect.height)return
    if(el.matches('h1,.intro h2,.intro p,.script,section h2')){
@@ -229,21 +337,16 @@ function play(section,hero=false,append=false,soft=false){
     rect.width=Math.min(rect.width,range.getBoundingClientRect().width+6)
    }
    if(!hero){
-    if(rect.bottom<80||rect.top>innerHeight-20)return
+    if(rect.bottom<=$('nav').offsetHeight||rect.top>=innerHeight-6)return
     shown.add(el)
    }
    const delay=order++*step
-   if(soft){
-    const lag=Math.min(.23,delay*.35)
-    items.push({el,start:.075+lag,reveal:.52+lag,end:.89+lag,kind,rect,soft:true})
-    return
-   }
    items.push({el,start:start+delay,reveal:reveal+delay,end:end+delay,kind,rect})
   })
  }
  if(hero){
   document.body.classList.add('opening')
-  skip.hidden=false
+  document.documentElement.classList.remove("preparing")
   add('.logo,#links a,.settings',1.49,2.37,3.05,'nav',.045)
   add('.mast small',1.55,2.52,3.28)
   add('.script,.intro h1,.intro h2,.intro p,.actions a',1.63,2.81,3.85,'type',.095)
@@ -251,18 +354,15 @@ function play(section,hero=false,append=false,soft=false){
   add('.bigtype',2.08,3.05,3.98,'title')
   add('.stats div,#replay',1.82,3.05,4.35,'normal',.2)
   add('.strip a,#apps',2.1,2.92,3.94)
- }else if(section.id==='home'){
-  add('.intro h1,.intro h2,.portrait,.actions,.stats div',0,0,0,'normal',.12)
  }else{
-  add(':scope > small,.section-title small,:scope > h2,.section-title h2',.11,.81,1.61)
-  add('#filters button',.24,1.02,1.74,'normal',.044)
-  add('.project',.42,1.29,2.14,'project',.46)
-  add('.about-info h3,.about-info p,.detail-item,.languages-container h3,.lang-bar',.28,1,1.75,'normal',.09)
-  add('.visual',.3,1.26,2.42,'card')
-  add('.timeline-date,.timeline-content,.info-card',.28,1.04,1.8,'normal',.14)
+  for(const group of groups)add(...group)
  }
- if(!items.length)return
- if(!soft)for(const {el} of items)el.classList.add('painting','waiting')
+ if(!hero&&!items.length)return
+ if(!hero&&(reduced||scrollingUp)){
+  items.forEach(({el})=>el.classList.remove('waiting'))
+  return
+ }
+ for(const {el} of items)el.classList.add('painting','waiting')
  const now=performance.now()
  if(append&&batch&&batch.section===section){
   const offset=(now-batch.start)/1000
@@ -274,16 +374,31 @@ function play(section,hero=false,append=false,soft=false){
   }
   return
  }
+ startBatch(section,hero,items,now)
+}
+function startBatch(section,hero,items,now){
  overlay.hidden=false;fitOverlay()
  batch={section,hero,items,start:now,scroll:scrollY,duration:hero?6.4:Math.max(...items.map(i=>i.end))+.5}
  raf=requestAnimationFrame(drawBuild)
 }
 function drawBuild(now){
  if(!batch)return
+ if(batch.hero&&document.hidden){raf=requestAnimationFrame(drawBuild);return}
  const {items,start,hero,duration,scroll}=batch
  const t=(now-start)/1000,W=innerWidth,H=innerHeight,small=W<650
- if(t>=duration||(hero&&Math.abs(scrollY-scroll)>65)){finish();return}
+ if(t>=duration){
+  finish()
+  if(hero)unlock()
+  return
+ }
  pen.clearRect(0,0,W,H)
+ if(hero&&reduced){
+  pen.fillStyle='#ee210f';pen.textAlign='center';pen.font='italic 32px Anton'
+  pen.fillText('DD',W/2,H/2)
+  pen.fillRect(W/2-60,H/2+18,120*clamp(t/duration),2)
+  raf=requestAnimationFrame(drawBuild)
+  return
+ }
  if(hero&&t<1.54){
   pen.save()
   pen.globalAlpha=1-ease((t-1.22)/.32)
@@ -293,10 +408,12 @@ function drawBuild(now){
  }
  const pointers=[]
  const clock=t
- items.forEach(({el,kind,rect,start:s,reveal:r,end:e,offset=0,soft=false},i)=>{
-  const t=clock-offset
+ items.forEach(({el,kind,rect,start:s,reveal:r,end:e,offset=0,reverseAt},i)=>{
+  const t=reverseAt==null?clock-offset:reverseAt-clock*1.55
+  if(reverseAt!=null&&t<r)el.classList.add('waiting')
+  if(t<0||el.hidden)return
   if(!hero&&t>e+.5&&!el.classList.contains('waiting'))return
-  const image=kind==='portrait',copy=!soft&&kind==='project'&&items.findIndex(item=>item.kind==='project')!==i
+  const image=kind==='portrait',copy=reverseAt==null&&kind==='project'&&items.findIndex(item=>item.kind==='project')!==i
   const snap=image?ease((t-5.02)/.52):1
   let w=rect.width,h=rect.height,x=rect.left,y=rect.top+(kind==='nav'?0:scroll-scrollY)
   if(image&&small){w=Math.min(w,W-x-8-W*.045)}
@@ -309,7 +426,7 @@ function drawBuild(now){
   const p=ease((t-s)/(image?.76:.44+(i%4)*.07))
   const f=clamp((t-r)/(image?.49:kind==='type'?.52:.39))
   const a=ease((t-s)/.12)*(1-ease((t-e+.33)/.33))
-  if(!soft&&t>=r){
+  if(t>=r){
    el.classList.remove('waiting')
    el.style.opacity=String(ease(f*1.8))
    if(kind!=='portrait'&&kind!=='card')el.style.clipPath=f===1?'none':'inset(0 '+((1-f)*100)+'% 0 0)'
@@ -324,7 +441,7 @@ function drawBuild(now){
    box(cx,cy,w,h,Math.sin(q*Math.PI),.04,false)
   }
   if(a>0){
-   box(x,y,w*p,h*p,a,(soft?.07:image?.035:.31)*(1-f),t<r+.18)
+   box(x,y,w*p,h*p,a,(image?.035:.31)*(1-f),t<r+.18)
    if(kind==='project'&&p>.6){
     box(x,y,w,h*.7,a,.035,false)
     box(x,y+h*.76,w*.68,h*.19,a,0,false)
@@ -355,66 +472,194 @@ function drawBuild(now){
  pointers.forEach(args=>cursor(...args))
  raf=requestAnimationFrame(drawBuild)
 }
-const sections=[...all('main section')]
+
+// Reserve each row's space before the first paint. Keep the layout stable through both directions.
+const groups=[
+ ['#skills>small,.section-title small,#skills>h2,.section-title h2',.04,.32,.96],
+ ['#filters button',.08,.39,1.06,'normal',.035],
+ ['.project',.12,.51,1.21,'project',.15],
+ ['.about-info h3,.about-info p,.detail-item,.languages-container h3,.lang-bar',.08,.36,1.03,'normal',.055],
+ ['.visual',.1,.47,1.28,'card'],
+ ['.timeline-item,.info-card,footer',.08,.42,1.12,'normal',.085]
+]
+const targets=[...all(groups.map(g=>g[0]).join(','))]
 const shown=new Set()
-let current=0
-function replay(){
- current=0
- lastY=peak=0
- shown.clear()
- window.scrollTo({top:0,behavior:'instant'})
- play(sections[0],true)
+const exiting=new Set()
+const timing=new Map()
+for(const [selector,start,reveal,end,kind='normal'] of groups){
+ for(const el of all(selector))timing.set(el,{start,reveal,end,kind})
 }
-$('#replay').onclick=replay
-if(!reduced){
- // Both directions use the same animation, including the text and artwork reveal.
- // A gap between thresholds avoids restarting on small scroll reversals.
- function followScroll(){
-  const height=innerHeight
-  const pos=Math.max(0,scrollY)
-  if(pos===lastY)return
-  const rising=pos<lastY
-  lastY=pos
-  peak=Math.max(peak,pos)
-  if(rising&&pos<=Math.min(72,height*.09)&&peak>Math.min(200,height*.25)){
-   current=0
-   peak=0
-   shown.clear()
-   play(sections[0],false,false,true)
-   return
+const root=document.documentElement
+let introLocked=true, destination='', pausedAt=null,visit=0
+const nav=$('nav')
+let scrollingUp=false
+
+// Rewind a row's existing timeline as it leaves the lower edge.
+// A direction change resumes from that exact frame, even during a fast flick.
+function updateRows(up,down){
+ const now=performance.now()
+ const clock=batch?(now-batch.start)/1000:0
+ const edge=innerHeight-Math.min(145,innerHeight*.19)
+ const rects=[...shown,...exiting].map(el=>[el,el.getBoundingClientRect()])
+ for(const [el,r] of rects){
+  let item=batch?.items.find(i=>i.el===el)
+  if(!r.width||r.top>=innerHeight-6){
+   if(item)batch.items.splice(batch.items.indexOf(item),1)
+   shown.delete(el)
+   exiting.delete(el)
+   el.classList.remove('painting')
+   el.classList.add('waiting')
+   el.style.removeProperty('opacity')
+   el.style.removeProperty('clip-path')
+   continue
   }
-  let next=current
-  if(pos+height>=document.documentElement.scrollHeight-3)next=sections.length-1
-  else{
-   while(next<sections.length-1&&sections[next+1].getBoundingClientRect().top<height*.45)next++
-   while(next>0&&sections[next].getBoundingClientRect().top>height*.58)next--
-  }
-  if(next!==current){
-   current=next
-   shown.clear()
-   if(next===0){finish();return}
-   play(sections[next],false,false,rising)
-  }else if(current>0){
-   // On long mobile sections, start each row only when it reaches the screen.
-   for(const el of shown){
-    const r=el.getBoundingClientRect()
-    if(r.bottom<0||r.top>height+75)shown.delete(el)
+  if(exiting.has(el)){
+   if(!down&&r.top>=edge)continue
+   exiting.delete(el)
+   if(item){
+    const frame=Math.max(0,item.reverseAt-clock*1.55)
+    delete item.reverseAt
+    item.offset=clock-frame
+    batch.duration=Math.max(batch.duration,item.offset+item.end+.5)
+    shown.add(el)
    }
-   play(sections[current],false,true,rising)
+   continue
   }
+  if(!up||reduced||r.top<edge||el.contains(document.activeElement))continue
+  shown.delete(el)
+  exiting.add(el)
+  if(!item){
+   item={el,rect:r,...timing.get(el)}
+   el.classList.add('painting')
+   if(batch){
+    r.y+=scrollY-batch.scroll
+    batch.items.push(item)
+   }else startBatch($('main'),false,[item],now)
+   item.offset=clock-item.end
+  }
+  const frame=Math.min(item.reveal+.39,Math.max(0,clock-(item.offset||0)))
+  item.reverseAt=clock*1.55+frame
+  batch.duration=Math.max(batch.duration,item.reverseAt/1.55+.02)
  }
- addEventListener('scroll',followScroll,{passive:true})
- document.fonts.ready.then(()=>{
-  if(scrollY<45&&(!location.hash||location.hash==='#home'))play(sections[0],true)
-  else{document.body.classList.remove('loading');followScroll()}
+ if(batch&&!batch.items.length)finish()
+}
+function followScroll(){
+ if(introLocked)return
+ const previous=lastY
+ lastY=Math.max(0,Math.min(scrollY,root.scrollHeight-innerHeight))
+ if(lastY!==previous)scrollingUp=lastY<previous
+ updateRows(lastY<previous,lastY>previous)
+ // Scrolling back shows earlier rows immediately. Only outgoing rows animate.
+ if(scrollingUp&&batch){
+  batch.items=batch.items.filter(({el,reverseAt})=>{
+   if(reverseAt!=null)return true
+   el.classList.remove('waiting','painting')
+   el.style.removeProperty('opacity')
+   el.style.removeProperty('clip-path')
+   return false
+  })
+  if(!batch.items.length)finish()
+ }
+ play($('main'),false,true)
+}
+function unlock(){
+ introLocked=false
+ root.classList.remove('intro-lock','preparing')
+ nav.inert=$('main').inert=false
+ const target=document.getElementById(destination)
+ if(target?.matches('main section:not(#home)'))target.scrollIntoView({behavior:'instant'})
+ active()
+ followScroll()
+}
+async function startIntro(hash=''){
+ const id=++visit
+ introLocked=true
+ destination=hash.slice(1)
+ root.classList.add('intro-lock','preparing')
+ nav.inert=$('main').inert=true
+ finish()
+ lastY=0
+ scrollingUp=false
+ shown.clear()
+ exiting.clear()
+ targets.forEach(el=>el.classList.add('waiting'))
+ $('#links').classList.remove('open')
+ $('#menu').setAttribute('aria-expanded','false')
+ $('#colors').hidden=true
+ window.scrollTo({top:0,behavior:'instant'})
+ document.body.scrollTop=0
+ await Promise.allSettled([document.fonts.ready,$('.portrait img').decode()])
+ if(id!==visit)return
+ play($('#home'),true)
+ pausedAt=document.hidden?performance.now():null
+}
+$('#replay').onclick=()=>startIntro()
+addEventListener('pageshow',e=>{if(e.persisted)startIntro(location.hash)})
+addEventListener('pagehide',e=>{if(e.persisted)root.classList.add('preparing')})
+document.addEventListener('visibilitychange',()=>{
+ if(!batch?.hero)return
+ if(document.hidden)pausedAt=performance.now()
+ else if(pausedAt!==null){
+  batch.start+=performance.now()-pausedAt
+  pausedAt=null
+ }
+})
+addEventListener('scroll',followScroll,{passive:true})
+addEventListener('resize',()=>{
+ if(batch)fitOverlay()
+ if(batch){
+  for(const item of batch.items){
+   const r=item.el.getBoundingClientRect()
+   if(item.kind==='portrait')r.x-=parseFloat(item.el.style.translate)||0
+   item.rect=r
+  }
+  batch.scroll=scrollY
+ }
+ followScroll()
+})
+document.body.addEventListener('scroll',()=>{if(introLocked)document.body.scrollTop=0},{passive:true})
+startIntro(location.hash)
+
+// Follow the handwritten strokes in their own SVG coordinate system.
+if(!reduced){
+ const svg=$('.outro svg'),tip=$('#tip')
+ const strokes=[...svg.querySelectorAll('path')].filter(p=>!tip.contains(p))
+ let duration=0,frame=0
+ const tracks=strokes.map(path=>{
+  const length=path.getTotalLength()
+  const matrix=svg.getScreenCTM().inverse().multiply(path.getScreenCTM())
+  const start=duration,ms=length*1.75+24
+  duration+=ms+18
+  path.style.strokeDasharray=length+' '+(length+1)
+  return {path,length,matrix,start,ms}
  })
- document.addEventListener('keydown',e=>{if(e.key==='Escape'||e.key==='Tab')finish()})
- document.addEventListener('pointerdown',e=>{
-  if((batch)&&e.target.closest('button,a')&&!e.target.closest('#skipBuild,#replay'))finish()
- },true)
- let width=innerWidth
- addEventListener('resize',()=>{
-  if(width!==innerWidth){finish();width=innerWidth}
-  else if(batch)fitOverlay()
- })
-}else finish()
+ function resetInk(){
+  cancelAnimationFrame(frame)
+  tip.setAttribute('visibility','hidden')
+  for(const t of tracks)t.path.style.strokeDashoffset=t.length
+ }
+ resetInk()
+ let playing=false
+ new IntersectionObserver(([entry])=>{
+  if(!entry.isIntersecting){playing=false;resetInk();return}
+  if(playing||entry.intersectionRatio<.3)return
+  playing=true
+  let index=0
+  const begin=performance.now()
+  function write(now){
+   const elapsed=now-begin
+   while(index<tracks.length){
+    const t=tracks[index],p=Math.min(1,Math.max(0,(elapsed-t.start)/t.ms))
+    t.path.style.strokeDashoffset=t.length*(1-p)
+    if(p===1){index++;continue}
+    const point=t.path.getPointAtLength(p*t.length).matrixTransform(t.matrix)
+    tip.setAttribute('transform','translate('+point.x+' '+point.y+') rotate(-90) scale(.8)')
+    tip.setAttribute('visibility','visible')
+    frame=requestAnimationFrame(write)
+    return
+   }
+   tip.setAttribute('visibility','hidden')
+  }
+  frame=requestAnimationFrame(write)
+ },{threshold:[0,.3]}).observe(svg)
+}

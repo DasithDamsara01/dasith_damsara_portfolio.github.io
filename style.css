@@ -29,7 +29,7 @@ header,.bar{padding:8px 16px;border-bottom:1px solid var(--line);font-size:14px}
 [data-mode="Cd"] #board{background:#ccd3dc}[data-mode="Cd"] aside{width:60px;padding:5px;overflow:auto}[data-mode="Cd"] aside strong,[data-mode="Cd"] #layers{display:none}[data-mode="Cd"] #swatches{justify-content:center}[data-mode="Cd"] #swatches button{border-radius:0;height:34px;width:34px;margin:1px}
 [data-mode="Ai"] #paper:before,[data-mode="Id"] #paper:before{content:"";position:absolute;inset:-6px;border:1px dashed var(--tone);pointer-events:none}
 [data-mode="Id"] #board{background:linear-gradient(90deg,transparent 49.9%,var(--tone) 50%,transparent 50.1%),var(--bg)}
-.ripple{pointer-events:none;position:fixed;border-radius:100%;width:18px;height:18px;border:1px solid var(--accent);box-shadow:0 0 5px var(--accent),inset 0 0 4px var(--accent);animation:drop .78s ease-out both;z-index:50}@keyframes drop{from{transform:scale(.2);opacity:.85}to{transform:scale(7);opacity:0}}
+
 @media(max-width:1050px){#tabs .app span,#apps .app span{display:none}#gallery{grid-template-columns:1fr 1fr}.project:nth-child(n){grid-column:auto}#tools > span{min-width:32px;height:32px}.personal-details{grid-template-columns:1fr}}
 @media(max-width:800px){
 nav{height:62px}#menu{display:block}#links{display:none}#links.open{display:grid;position:absolute;inset:100% 0 auto;background:var(--panel);padding:20px 7%;gap:0;box-shadow:0 15px 25px #0002}#links a{padding:12px}
@@ -38,7 +38,7 @@ nav{height:62px}#menu{display:block}#links{display:none}#links.open{display:grid
 .bar,header{gap:4px;padding:5px 8px;font-size:12px}#tabs{gap:4px}.badge{width:33px;height:33px;font-size:18px}#hint{max-width:42%}#tools{padding:2px}#tools svg{width:17px}#tools > span{min-width:28px;height:30px}}
 @media(max-width:580px){#gallery{grid-template-columns:1fr;gap:6px}#home:before{mask-image:radial-gradient(ellipse 70% 35% at 50% 70%,black,transparent)}}
 @media(max-height:500px) and (orientation:landscape){.desk{flex-direction:row}#rail{flex-direction:column;justify-content:start}aside{width:118px;display:block;overflow:auto}#layers{display:grid}header,.bar{padding-block:1px}}
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}.ripple{display:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 h1 em span{margin-left:.036em}
 #board:after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(90deg,var(--muted) 0 1px,transparent 1px 10px) top left/100% 7px no-repeat,repeating-linear-gradient(0deg,var(--muted) 0 1px,transparent 1px 10px) top left/7px 100% no-repeat;opacity:.56}
 [data-mode="Cd"] #board:after{--muted:#242f3a}
@@ -142,13 +142,14 @@ h1{font-size:clamp(56px,12.6vw,88px);margin-bottom:10px}
 .light .portrait i{background:#131313}
 #replay{min-height:42px}
 #gallery .project[hidden]{display:none}
-.loading nav,.loading main{animation:loadGuard 0s 5s backwards}
-@keyframes loadGuard{from{opacity:0}}
+html.intro-lock, .intro-lock body{overflow:hidden!important;overscroll-behavior:none;touch-action:none;scroll-behavior:auto}
+.intro-lock body{position:fixed;inset:0;overflow:clip!important}
+.preparing nav,.preparing main,.intro-lock main>:not(#home){visibility:hidden}
+.intro-lock #assembly{pointer-events:auto;touch-action:none}
+#filters:not(:has(button:not(.waiting))){border-color:transparent}
 #assembly{position:fixed;inset:0;pointer-events:none;z-index:48;width:100%;height:100%}
-#skipBuild{position:fixed;bottom:14px;left:50%;translate:-50% 0;z-index:49;border:1px solid #ffffff40;background:#10141bf5;box-shadow:0 4px 20px #0003;color:white;font:600 11px Inter;padding:10px 16px;border-radius:30px;white-space:nowrap}
-#skipBuild span{color:#54dcff;margin-left:14px}
 .painting{transition:none!important}
-.waiting{opacity:0!important}
+.waiting{opacity:0!important;visibility:hidden!important;pointer-events:none}
 .opening .intro h2 b{animation:none}
 .pending{opacity:0}.pending:focus-within{opacity:1}
 
@@ -160,4 +161,32 @@ h1{font-size:clamp(56px,12.6vw,88px);margin-bottom:10px}
 @media(max-width:800px){
  body:not(.light) .intro h1,body:not(.light) .script{text-shadow:0 2px 8px #0009,0 0 18px #0006}
  .portrait img{mask-image:linear-gradient(black 44%,#0009 65%,transparent 83%)}
+}
+
+body,body *{-webkit-user-select:none;user-select:none}
+input,textarea,[contenteditable=true]{-webkit-user-select:text;user-select:text}
+@media (any-pointer:fine){
+ html,body,body *{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='-3 -3 32 32'%3E%3Cg stroke='%2317151a' stroke-width='1.5' stroke-linejoin='round' fill='white'%3E%3Cpath d='M0 0L14 4L19 14L14 19L4 14Z M0 0L9 9'/%3E%3Ccircle cx='9' cy='9' r='1.8' fill='%2317151a'/%3E%3Cpath d='M12 20L20 12L24 16L16 24Z' fill='%23ff5931'/%3E%3C/g%3E%3C/svg%3E") 3 3,auto!important}
+}
+.outro{border-top:1px solid var(--line);padding:clamp(22px,4vw,58px) 2vw}
+.outro svg{display:block;width:min(100%,970px);margin:auto;overflow:visible}
+.outro svg>g:nth-child(2){color:var(--accent)}
+::view-transition-group(root){animation:none}
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+::view-transition-new(root){animation:daynight .78s cubic-bezier(.55,0,.22,1) both}
+@keyframes daynight{
+ from{clip-path:circle(0px at var(--origin))}
+ to{clip-path:circle(var(--radius) at var(--origin))}
+}
+.pen-effects{position:fixed;inset:0;overflow:hidden;z-index:60;pointer-events:none;contain:strict}
+.pen-effects canvas{display:block;width:100%;height:100%}
+.tool-burst{position:absolute;inset:auto;width:0;height:0}
+.tool-burst span{position:absolute;left:-22px;top:-22px;display:grid;justify-items:center;align-content:center;gap:1px;width:44px;height:44px;background:#191920;color:#fff;border:1px solid #ffffff50;border-radius:10px;box-shadow:0 5px 16px #0005;font:700 9px/1.1 Inter,Arial,sans-serif;letter-spacing:.1px}
+.tool-burst svg{width:23px;height:23px;stroke-width:2;color:#ff885d}
+.tool-burst span:nth-child(4n+2) svg{color:#65edcf}
+.tool-burst span:nth-child(4n+3) svg{color:#abafff}
+.tool-burst span:nth-child(4n) svg{color:#ffda77}
+@media(max-width:480px),(max-height:480px){
+ .tool-burst span{width:40px;height:40px;left:-20px;top:-20px;font-size:9px;gap:1px;border-radius:11px}
+ .tool-burst svg{width:21px;height:21px}
 }
